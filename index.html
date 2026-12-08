@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Löpplan</title>
+<meta name="claude:search" content="Löpplan är en mobilanpassad träningsplanerare för löpning på svenska. Man väljer distans, måltid, antal pass per vecka och startdatum, och får en veckoplan med tempon, intervaller, långpass och nedtrappning. Passen kan bockas av. Liknar en löpcoach-app.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f6f4a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: en kolumn, max 560px, flikar överst, veckovy med passkort */
+:root{
+  --bg:#f3f5f0;--card:#ffffff;--ink:#17211c;--mute:#5d6b63;--line:#dde3da;
+  --accent:#1f6f4a;--accent-ink:#ffffff;
+  --easy:#2f8f63;--quality:#c4501b;--long:#2f5fc4;--race:#b4234a;
+  --display:'Barlow Condensed','Arial Narrow',Arial,sans-serif;
+  --body:'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1511;--card:#18211b;--ink:#e8efe9;--mute:#9aaaa0;--line:#2a372e;
+  --accent:#49b585;--accent-ink:#0b1510;
+  --easy:#4fc08c;--quality:#f08a54;--long:#7ba3f5;--race:#f0708f;
+  color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0f1511;--card:#18211b;--ink:#e8efe9;--mute:#9aaaa0;--line:#2a372e;
+  --accent:#49b585;--accent-ink:#0b1510;
+  --easy:#4fc08c;--quality:#f08a54;--long:#7ba3f5;--race:#f0708f;
+  color-scheme:dark;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:560px;margin:0 auto;padding:16px}
+h1,h2,h3{font-family:var(--display);font-weight:700;margin:0;letter-spacing:.01em;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px}
+.top h1{font-size:34px;line-height:1}
+.goal{color:var(--mute);font-size:14px;text-align:right}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--line);padding:4px;border-radius:12px;margin-bottom:16px}
+.tabs button{border:0;background:transparent;padding:10px;border-radius:9px;font-weight:600;cursor:pointer;color:var(--mute)}
+.tabs button[aria-selected="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.note{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Löpplan</h1>
+    <div class="goal" id="goal"></div>
+  </header>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-plan" aria-selected="true" aria-controls="view-plan">Plan</button>
+    <button role="tab" id="tab-set" aria-selected="false" aria-controls="view-set">Inställningar</button>
+  </div>
+
+  <main id="view-plan" class="stack" role="tabpanel">
+    <style>
+      .paces{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center}
+      .paces div{padding:8px 2px;border-radius:10px;background:var(--bg)}
+      .paces b{display:block;font-family:var(--display);font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
+      .paces span{font-size:11px;color:var(--mute);line-height:1.2;display:block}
+      .card h2{font-size:20px;margin-bottom:8px}
+      .chart{display:flex;align-items:flex-end;gap:3px;height:96px;margin-top:4px}
+      .chart button{flex:1;min-width:0;border:0;padding:0;background:var(--line);border-radius:3px 3px 0 0;cursor:pointer;position:relative;opacity:.55}
+      .chart button[data-phase="base"]{background:var(--easy)}
+      .chart button[data-phase="build"]{background:var(--long)}
+      .chart button[data-phase="peak"]{background:var(--quality)}
+      .chart button[data-phase="taper"]{background:var(--mute)}
+      .chart button[aria-current="true"]{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
+      .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);margin-top:8px}
+      .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+      .nav{display:flex;align-items:center;gap:10px}
+      .nav button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:20px}
+      .nav button:disabled{opacity:.35;cursor:default}
+      .nav .mid{flex:1;text-align:center}
+      .nav .mid h2{font-size:24px;margin:0}
+      .nav .mid div{font-size:13px;color:var(--mute)}
+      .sum{display:flex;justify-content:space-between;font-size:14px;color:var(--mute);margin-bottom:6px}
+      .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+      .bar i{display:block;height:100%;background:var(--accent);width:0}
+      .sess{display:grid;grid-template-columns:52px 1fr 44px;gap:10px;align-items:start;padding:12px;border-left:5px solid var(--easy)}
+      .sess[data-type="quality"]{border-left-color:var(--quality)}
+      .sess[data-type="long"]{border-left-color:var(--long)}
+      .sess[data-type="race"]{border-left-color:var(--race)}
+      .sess.today{box-shadow:0 0 0 2px var(--accent)}
+      .sess .day{font-family:var(--display);font-size:20px;line-height:1}
+      .sess .day small{display:block;font-family:var(--body);font-size:12px;color:var(--mute);margin-top:2px}
+      .sess h3{font-size:20px;line-height:1.15}
+      .sess p{margin:4px 0 0;font-size:14px;color:var(--mute)}
+      .sess .meta{font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums}
+      .sess.done h3{text-decoration:line-through;opacity:.6}
+      .check{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:transparent;cursor:pointer;display:grid;place-items:center}
+      .check[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+      .check svg{width:22px;height:22px;opacity:0}
+      .check[aria-pressed="true"] svg{opacity:1}
+      #adj summary{cursor:pointer;font-weight:600;min-height:28px}
+      .adjbody{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+      label.opt{flex-direction:row;align-items:flex-start;gap:10px;font-weight:600}
+      label.opt span{display:flex;flex-direction:column}
+      label.opt small{font-weight:400;color:var(--mute)}
+      .opt input{width:auto;min-height:0;margin-top:4px}
+      #adj .go:disabled{opacity:.4;cursor:default}
+      .rest{padding:10px 12px;color:var(--mute);font-size:14px;display:grid;grid-template-columns:52px 1fr;gap:10px;border-left:5px solid transparent}
+    </style>
+    <div class="card"><h2>Tempon</h2><div class="paces" id="paces"></div><p class="note" id="sampleNote" style="margin:10px 0 0"></p></div>
+    <div class="card">
+      <h2>Veckovolym</h2>
+      <div class="chart" id="chart" role="group" aria-label="Kilometer per vecka"></div>
+      <div class="legend"><span><i style="background:var(--easy)"></i>Bas</span><span><i style="background:var(--long)"></i>Uppbyggnad</span><span><i style="background:var(--quality)"></i>Topp</span><span><i style="background:var(--mute)"></i>Nedtrappning</span></div>
+    </div>
+    <div class="nav">
+      <button id="prev" aria-label="Föregående vecka">&#8249;</button>
+      <div class="mid"><h2 id="wTitle"></h2><div id="wSub"></div></div>
+      <button id="next" aria-label="Nästa vecka">&#8250;</button>
+    </div>
+    <div class="card"><div class="sum"><span id="sumA"></span><span id="sumB"></span></div><div class="bar"><i id="barFill"></i></div></div>
+    <div class="stack" id="sessions"></div>
+    <details class="card" id="adj">
+      <summary>Missat veckor? Justera planen</summary>
+      <div class="adjbody">
+        <label for="aMiss">Hur många veckor har du missat?
+          <select id="aMiss"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+        </label>
+        <label class="opt"><input type="radio" name="aMode" id="aKeep" checked><span>Behåll loppdatumet<small>Resten av planen kortas ner.</small></span></label>
+        <label class="opt"><input type="radio" name="aMode" id="aMove"><span>Skjut fram loppet<small>Planen förlängs med de missade veckorna.</small></span></label>
+        <p class="note" id="aPrev"></p>
+        <button type="button" class="go" id="aGo">Justera planen</button>
+      </div>
+    </details>
+  </main>
+
+  <main id="view-set" class="stack" role="tabpanel" hidden>
+    <style>
+      form.card{display:flex;flex-direction:column;gap:14px}
+      label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+      label small{font-weight:400;color:var(--mute)}
+      input,select{min-height:46px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
+      .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+      .go{min-height:50px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:17px;cursor:pointer}
+      fieldset{border:0;padding:0;margin:0;min-width:0}
+      legend{font-weight:600;font-size:14px;padding:0;margin-bottom:4px}
+      .t3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+      .t3 label{font-weight:500;font-size:13px;color:var(--mute)}
+      .err{color:var(--race);font-size:14px;min-height:20px}
+    </style>
+    <form class="card" id="form" novalidate>
+      <label for="fDist">Distans<select id="fDist"><option value="5">5 km</option><option value="10">10 km</option><option value="21">Halvmara</option><option value="42">Maraton</option></select></label>
+      <fieldset>
+        <legend>Måltid</legend>
+        <div class="t3">
+          <label for="fH">timmar<input id="fH" type="number" min="0" max="9" inputmode="numeric" placeholder="0"></label>
+          <label for="fM">minuter<input id="fM" type="number" min="0" max="59" inputmode="numeric" placeholder="0"></label>
+          <label for="fSe">sekunder<input id="fSe" type="number" min="0" max="59" inputmode="numeric" placeholder="0"></label>
+        </div>
+      </fieldset>
+      <div class="row">
+        <label for="fStart">Startdatum<input id="fStart" type="date"></label>
+        <label for="fRace">Loppdatum<input id="fRace" type="date"></label>
+      </div>
+      <div class="row">
+        <label for="fDays">Pass per vecka<select id="fDays"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+        <label for="fLong">Långpass<select id="fLong"><option value="5">Lördag</option><option value="6">Söndag</option></select></label>
+      </div>
+      <label for="fGrow">Ökningstakt per vecka
+        <select id="fGrow"><option value="0.06">Försiktig, 6 %</option><option value="0.08">Måttlig, 8 %</option><option value="0.1">Offensiv, 10 %</option><option value="0.12">Mycket offensiv, 12 %</option></select>
+        <small>Hur snabbt veckovolymen ökar under uppbyggnaden. Var fjärde vecka är lugnare.</small>
+      </label>
+      <label for="fCur">Nuvarande km per vecka<input id="fCur" type="number" min="5" max="120" inputmode="numeric"><small>Vad du springer i en vanlig vecka just nu.</small></label>
+      <p class="note" id="fSum" style="margin:0"></p>
+      <div class="err" id="err" role="alert"></div>
+      <button class="go" type="submit">Skapa plan</button>
+      <p class="note" style="margin:0">Ny plan nollställer avbockade pass. Plan och bockar sparas i webbläsaren på den här enheten.</p>
+    </form>
+    <section class="card" id="backup">
+      <style>
+        #backup{display:flex;flex-direction:column;gap:12px}
+        #backup h2{font-size:22px}
+        #bBox{width:100%;min-height:120px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:13px/1.4 ui-monospace,Menlo,monospace;resize:vertical}
+        .brow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+        .sec{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;cursor:pointer}
+        .sec.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+        #backup input[type=file]{min-height:0;padding:8px}
+      </style>
+      <h2>Säkerhetskopia</h2>
+      <p class="note" style="margin:0">Kopian innehåller din plan och alla avbockade pass som text. Spara den i anteckningar eller mejla den till dig själv. Att läsa in en kopia ersätter planen och bockarna i appen.</p>
+      <div class="brow">
+        <button type="button" class="sec main" id="bExp">Skapa kopia</button>
+        <button type="button" class="sec" id="bCopy">Kopiera</button>
+        <button type="button" class="sec" id="bImp">Läs in kopia</button>
+      </div>
+      <label for="bBox">Kopia (klistra in här för att läsa in)<textarea id="bBox" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></label>
+      <label for="bFile">Eller läs in från fil<input id="bFile" type="file" accept=".json,.txt,text/plain,application/json"></label>
+      <div class="note" id="bMsg" role="status"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const DAYS=['Mån','Tis','Ons','Tors','Fre','Lör','Sön'];
+const DIST={
+  '5':{n:'5 km',km:5,peak:40,long:14,taper:1,wk:10},
+  '10':{n:'10 km',km:10,peak:50,long:18,taper:1,wk:12},
+  '21':{n:'Halvmara',km:21.0975,peak:60,long:24,taper:2,wk:14},
+  '42':{n:'Maraton',km:42.195,peak:80,long:32,taper:3,wk:18}
+};
+const PAT={
+  3:[null,'Q1',null,'E',null,null,'L'],
+  4:[null,'Q1',null,'E',null,'E','L'],
+  5:['E','Q1',null,'Q2','E',null,'L'],
+  6:['E','Q1','E','Q2',null,'E','L']
+};
+const LS={3:.4,4:.36,5:.3,6:.28};
+const PHASE={base:'Basperiod',build:'Uppbyggnad',peak:'Toppfas',taper:'Nedtrappning'};
+const KEY='lopplan.v1';
+
+function pad(n){return String(n).padStart(2,'0')}
+function ymd(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function toMonday(d){const x=new Date(d);x.setHours(12,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
+function nextMonday(){const x=new Date();x.setHours(12,0,0,0);const w=(x.getDay()+6)%7;if(w)x.setDate(x.getDate()+7-w);return x}
+function parseTime(str){
+  const p=String(str).trim().split(':').map(Number);
+  if(p.some(n=>!isFinite(n)||n<0)||p.length<2||p.length>3)return NaN;
+  return p.length===3?p[0]*3600+p[1]*60+p[2]:p[0]*60+p[1];
+}
+function weeksBetween(s,r){const a=toMonday(new Date(s+'T12:00:00')),b=toMonday(new Date(r+'T12:00:00'));return Math.round((b-a)/(7*864e5))+1}
+function defRace(start,wk,ld){const d=toMonday(new Date(start+'T12:00:00'));d.setDate(d.getDate()+(wk-1)*7+(+ld));return ymd(d)}
+const MINW={'5':4,'10':6,'21':8,'42':12};
+function fmtPace(s){s=Math.round(s);return Math.floor(s/60)+':'+pad(s%60)}
+function fmtTime(s){s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+':'+pad(m)+':'+pad(s%60):m+':'+pad(s%60)}
+function fmtDate(d){return d.toLocaleDateString('sv-SE',{day:'numeric',month:'short'}).replace('.','')}
+
+let S={growth:0.1,dist:'10',time:'50:00',weeks:12,start:ymd(nextMonday()),days:4,longDay:6,cur:25};
+let DONE={},PLAN=null,sel=0,saved=false;
+try{const r=JSON.parse(localStorage.getItem(KEY)||'null');if(r&&r.S){S=Object.assign(S,r.S);DONE=r.DONE||{};saved=!!r.saved}}catch(e){}
+if(!S.raceDate)S.raceDate=defRace(S.start,S.weeks,S.longDay);
+function persist(){try{localStorage.setItem(KEY,JSON.stringify({S:S,DONE:DONE,saved:saved}))}catch(e){}}
+
+function calcPaces(S){
+  const d=DIST[S.dist].km,T=parseTime(S.time);
+  const p10=T*Math.pow(10/d,1.06)/10; // Riegel-omräkning till 10 km-tempo
+  return {T:T,d:d,race:T/d,easy:p10*1.27,long:p10*1.24,tempo:p10*1.04,ivl:p10*.96};
+}
+
+function build(S){
+  const D=DIST[S.dist],P=calcPaces(S),W=+S.weeks,days=+S.days;
+  const taper=Math.min(D.taper,Math.max(1,Math.floor(W/4)));
+  const tStart=W-taper;
+  const cur=+S.cur;
+  const Lcap=D.long;
+  const G=+S.growth||.1,top=Math.max(D.peak,cur*1.25); // toppvolym per distans, minst 25 % över nuvarande nivå
+  let jj=0,lastBase=cur,peakVol=cur;
+  const tf={1:[.6],2:[.75,.55],3:[.8,.65,.5]}[taper];
+  const pz=x=>fmtPace(x);
+  const weeks=[];
+  for(let w=0;w<W;w++){
+    const isT=w>=tStart, last=w===W-1;
+    const p=tStart>1?Math.min(w,tStart-1)/(tStart-1):1;
+    const phase=isT?'taper':p<.35?'base':p<.75?'build':'peak';
+    const rec=!isT&&(w+1)%4===0&&w<tStart-1;
+    let vol;
+    if(isT)vol=peakVol*tf[w-tStart];
+    else if(rec)vol=lastBase*.8;
+    else{lastBase=Math.min(top,cur*Math.pow(1+G,jj));jj++;vol=lastBase;peakVol=Math.max(peakVol,lastBase)}
+    const pat=PAT[days].slice();
+    if(+S.longDay===5){const t=pat[5];pat[5]=pat[6];pat[6]=t}
+    const nE=pat.filter(x=>x==='E').length,hasQ2=pat.includes('Q2');
+    let L=Math.min(Lcap,vol*LS[days]);L=Math.max(L,Math.min(5,vol*.4));
+    let q1=Math.max(4,vol*.2),q2=hasQ2?Math.max(4,vol*.16):0;
+    let e=nE?(vol-L-q1-q2)/nE:0;e=Math.min(Math.max(3,e),Math.max(4,L*.75));
+    if(last){q1=Math.min(q1,5);e=Math.min(e,4)}
+    const k=Math.floor(p*3);
+    const alt=days<5&&w%2===1;
+    function quality(slot){
+      if(phase==='taper'||last){
+        return slot==='Q1'
+          ?['Aktivering','Värm upp 15 min, sedan 3×1 km i måltempo ('+pz(P.race)+'/km) med 2 min joggvila. Varva ner.']
+          :['Lugnt med stegringslopp','Lugn löpning, avsluta med 5×20 s stegringslopp.'];
+      }
+      if(rec){
+        return slot==='Q1'
+          ?['Fartlek','Lugn löpning med 6×1 min raskt ('+pz(P.ivl)+'/km) och 2 min lugnt emellan.']
+          :['Lugnt med stegringslopp','Lugn löpning, avsluta med 5×20 s stegringslopp.'];
+      }
+      if(slot==='Q2'||alt){
+        if(phase==='base')return['Progressionslöpning','Lugn löpning där de sista 10–15 min går i tröskeltempo ('+pz(P.tempo)+'/km).'];
+        const min=15+5*k+(+S.dist>=21?5:0);
+        return['Tröskelpass','Värm upp 15 min, '+min+' min i tröskeltempo ('+pz(P.tempo)+'/km), varva ner 10 min.'];
+      }
+      if(phase==='base')return['Fartlek',(6+2*k)+'×1 min raskt ('+pz(P.ivl)+'/km) med 1 min lugnt emellan, i en lugn löprunda.'];
+      if(phase==='build'){
+        const reps=(S.dist==='5'?5:4)+k,len=S.dist==='5'?'800 m':'1000 m';
+        return[reps+'×'+len,'Värm upp 15 min, '+reps+'×'+len+' i intervalltempo ('+pz(P.ivl)+'/km), 90 s joggvila. Varva ner 10 min.'];
+      }
+      const R={'5':[5,'1000 m'],'10':[4,'2000 m'],'21':[3,'3 km'],'42':[3,'5 km']}[S.dist];
+      return[R[0]+'×'+R[1]+' i måltempo','Värm upp 15 min, '+R[0]+'×'+R[1]+' i måltempo ('+pz(P.race)+'/km), '+(+S.dist>=21?'3':'2')+' min joggvila. Varva ner 10 min.'];
+    }
+    const sessions=[];
+    const raceDay=(new Date(S.raceDate+'T12:00:00').getDay()+6)%7;
+    const startOff=(new Date(S.start+'T12:00:00').getDay()+6)%7;
+    pat.forEach((t0,i)=>{
+      let t=t0;
+      if(!t)return;
+      if(w===0&&i<startOff)return;
+      if(last){
+        if(i>=raceDay)return;
+        if(i===raceDay-1&&t!=='E')return;
+        if(t==='L')t='E';
+      }
+      if(t==='E'){
+        sessions.push({d:i,type:'easy',title:'Lugn löpning',desc:'Samtalstempo, '+pz(P.easy-10)+'–'+pz(P.easy+15)+'/km.',km:e,pace:P.easy});
+      }else if(t==='L'){
+        let desc='Lugnt, '+pz(P.long-5)+'–'+pz(P.long+15)+'/km.';
+        if(phase==='peak'&&!rec&&D.km>=21)desc+=' Sista '+Math.round(L*.3)+' km i måltempo ('+pz(P.race)+'/km).';
+        sessions.push({d:i,type:'long',title:'Långpass',desc:desc,km:L,pace:P.long});
+      }else{
+        const qq=quality(t);
+        sessions.push({d:i,type:'quality',title:qq[0],desc:qq[1],km:t==='Q1'?q1:q2,pace:P.easy*.96});
+      }
+    });
+    if(last)sessions.push({d:raceDay,type:'race',title:'Lopp: '+D.n,desc:'Måltid '+fmtTime(P.T)+', '+pz(P.race)+'/km. Gå ut kontrollerat första kilometern.',km:D.km,pace:P.race});
+    const km=sessions.reduce((a,s)=>a+s.km,0);
+    weeks.push({n:w+1,phase:phase,rec:rec,km:km,sessions:sessions});
+  }
+  return {weeks:weeks,P:P,D:D};
+}
+
+function weekStart(wi){const d=toMonday(new Date(S.start+'T12:00:00'));d.setDate(d.getDate()+wi*7);return d}
+function dayDate(wi,di){const d=weekStart(wi);d.setDate(d.getDate()+di);return d}
+
+const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+function renderTop(){
+  $('goal').textContent=PLAN.D.n+' på '+fmtTime(PLAN.P.T)+' · '+fmtDate(new Date(S.raceDate+'T12:00:00'));
+  const P=PLAN.P;
+  const items=[['Lugn',P.easy],['Långpass',P.long],['Tröskel',P.tempo],['Intervall',P.ivl],['Mål',P.race]];
+  $('paces').innerHTML=items.map(x=>'<div><b>'+fmtPace(x[1])+'</b><span>'+x[0]+'</span></div>').join('');
+  $('sampleNote').textContent=(saved?'':'Exempelplan. Ändra distans, måltid och pass under Inställningar. ')+'Tempon i min/km.';
+}
+function renderChart(){
+  const max=Math.max.apply(null,PLAN.weeks.map(w=>w.km));
+  $('chart').innerHTML=PLAN.weeks.map((w,i)=>'<button data-i="'+i+'" data-phase="'+w.phase+'" style="height:'+Math.max(6,w.km/max*100)+'%" aria-label="Vecka '+w.n+', '+Math.round(w.km)+' km"'+(i===sel?' aria-current="true"':'')+'></button>').join('');
+}
+function renderWeek(){
+  const w=PLAN.weeks[sel];
+  $('wTitle').textContent='Vecka '+w.n+' av '+PLAN.weeks.length;
+  const a=weekStart(sel),b=dayDate(sel,6);
+  $('wSub').textContent=PHASE[w.phase]+(w.rec?' · lugnare vecka':'')+' · '+fmtDate(a)+' – '+fmtDate(b);
+  $('prev').disabled=sel===0;$('next').disabled=sel===PLAN.weeks.length-1;
+  const today=ymd(new Date());
+  const byDay={};w.sessions.forEach(s=>byDay[s.d]=s);
+  let html='',doneN=0,doneKm=0;
+  for(let i=0;i<7;i++){
+    const dd=dayDate(sel,i),s=byDay[i];
+    if(!s){
+      if(w.sessions.length&&i>Math.max.apply(null,w.sessions.map(x=>x.d))&&sel===PLAN.weeks.length-1)continue;
+      html+='<div class="rest"><span>'+DAYS[i]+'</span><span>Vilodag</span></div>';continue;
+    }
+    const key=sel+'-'+i,done=!!DONE[key];
+    if(done){doneN++;doneKm+=s.km}
+    const km=Math.round(s.km*10)/10,mins=Math.round(s.km*s.pace/60/5)*5||5;
+    html+='<div class="card sess'+(done?' done':'')+(ymd(dd)===today?' today':'')+'" data-type="'+s.type+'">'
+      +'<div class="day">'+DAYS[i]+'<small>'+fmtDate(dd)+'</small></div>'
+      +'<div><h3>'+s.title+'</h3><p>'+s.desc+'</p><div class="meta">ca '+(Number.isInteger(km)?km:km.toFixed(1).replace('.',','))+' km · ca '+mins+' min</div></div>'
+      +'<button class="check" data-k="'+key+'" aria-pressed="'+done+'" aria-label="Markera '+s.title+' som klart">'+CHECK+'</button></div>';
+  }
+  $('sessions').innerHTML=html;
+  $('sumA').textContent=doneN+' av '+w.sessions.length+' pass klara';
+  $('sumB').textContent=Math.round(doneKm)+' av '+Math.round(w.km)+' km';
+  $('barFill').style.width=(w.km?Math.min(100,doneKm/w.km*100):0)+'%';
+  renderChart();
+}
+function findCurrentWeek(){
+  const t=toMonday(new Date()),s=toMonday(new Date(S.start+'T12:00:00'));
+  const i=Math.round((t-s)/(7*864e5));
+  return Math.max(0,Math.min(PLAN.weeks.length-1,i));
+}
+
+function fillForm(){
+  $('fDist').value=S.dist;$('fStart').value=S.start;
+  const t=Math.round(parseTime(S.time));$('fH').value=Math.floor(t/3600);$('fM').value=Math.floor(t%3600/60);$('fSe').value=t%60;
+  $('fDays').value=String(S.days);$('fLong').value=String(S.longDay);$('fCur').value=S.cur;
+  $('fRace').value=S.raceDate;$('fGrow').value=String(S.growth||0.1);fSum();
+}
+function fSum(){
+  const s=$('fStart').value,r=$('fRace').value,el=$('fSum');
+  if(!s||!r){el.textContent='';return}
+  const dist=$('fDist').value,W=weeksBetween(s,r);
+  if(new Date(r)<=new Date(s)||W<4){el.textContent='Loppet måste ligga minst tre veckor efter startdatumet.';return}
+  const tmp={dist:dist,time:'1:00:00',weeks:W,start:s,raceDate:r,days:+$('fDays').value,longDay:+$('fLong').value,cur:+$('fCur').value||20,growth:+$('fGrow').value};
+  const n=build(tmp).weeks.reduce((a,w)=>a+w.sessions.length,0);
+  el.textContent='Planen blir '+W+' veckor med totalt '+n+' pass.'+(W<MINW[dist]?' Kort tid för '+DIST[dist].n.toLowerCase()+', minst '+MINW[dist]+' veckor rekommenderas.':'');
+}
+$('fDist').addEventListener('change',()=>{$('fRace').value=defRace($('fStart').value||S.start,DIST[$('fDist').value].wk,$('fLong').value);fSum()});
+['fStart','fRace','fDays','fLong','fCur','fGrow'].forEach(id=>$(id).addEventListener('input',fSum));
+$('form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const dist=$('fDist').value,d=DIST[dist].km;
+  const hh=+$('fH').value||0,mm=+$('fM').value||0,ss=+$('fSe').value||0;
+  const tstr=hh+':'+pad(mm)+':'+pad(ss),T=parseTime(tstr);
+  const cur=+$('fCur').value,start=$('fStart').value,race=$('fRace').value;
+  const W=start&&race?weeksBetween(start,race):0;
+  let err='';
+  if(mm>59||ss>59||hh<0||mm<0||ss<0||!(T>0))err='Fyll i måltiden som timmar, minuter och sekunder. Minuter och sekunder måste vara 0–59.';
+  else if(T/d<150||T/d>720)err='Måltiden ger ett tempo utanför 2:30–12:00 min/km. Kontrollera tiden.';
+  else if(!(cur>=5&&cur<=120))err='Ange nuvarande volym mellan 5 och 120 km per vecka.';
+  else if(!start||!race)err='Välj både startdatum och loppdatum.';
+  else if(new Date(race)<=new Date(start)||W<4)err='Loppet måste ligga minst tre veckor efter startdatumet.';
+  $('err').textContent=err;
+  if(err)return;
+  S={dist:dist,time:tstr,weeks:W,raceDate:race,start:start,days:+$('fDays').value,longDay:+$('fLong').value,cur:cur,growth:+$('fGrow').value};
+  DONE={};saved=true;persist();
+  PLAN=build(S);sel=findCurrentWeek();
+  renderTop();renderWeek();showTab('plan');
+});
+
+const ADJ_F={1:.9,2:.8,3:.7,4:.6,5:.6,6:.6};
+function fmtLong(d){return d.toLocaleDateString('sv-SE',{weekday:'short',day:'numeric',month:'short'}).replace(/\./g,'')}
+function adjCalc(){
+  const missed=+$('aMiss').value,keep=$('aKeep').checked;
+  const c=findCurrentWeek();
+  const base=c-missed-1>=0?PLAN.weeks[c-missed-1].km:+S.cur;
+  const cur=Math.max(5,Math.round(base*ADJ_F[missed]));
+  const start=toMonday(new Date());
+  const old=new Date(S.raceDate+'T12:00:00');
+  const race=new Date(old);if(!keep)race.setDate(race.getDate()+missed*7);
+  const nW=weeksBetween(ymd(start),ymd(race));
+  return {nW:nW,cur:cur,start:start,race:race,ok:race>start&&nW>=4,old:old};
+}
+function adjUpdate(){
+  const a=adjCalc();
+  $('aPrev').textContent=a.ok
+    ?'Ny plan: '+a.nW+' veckor från '+fmtDate(a.start)+', start på ca '+a.cur+' km per vecka. Lopp '+fmtLong(a.race)+' (nu '+fmtLong(a.old)+').'
+    :'Det blir för få veckor kvar. Välj att skjuta fram loppet.';
+  $('aGo').disabled=!a.ok;
+}
+['aMiss','aKeep','aMove'].forEach(id=>$(id).addEventListener('change',adjUpdate));
+$('adj').addEventListener('toggle',adjUpdate);
+$('aGo').addEventListener('click',()=>{
+  const a=adjCalc();if(!a.ok)return;
+  S=Object.assign({},S,{start:ymd(a.start),weeks:a.nW,cur:a.cur,raceDate:ymd(a.race)});
+  DONE={};saved=true;persist();
+  PLAN=build(S);sel=0;fillForm();renderTop();renderWeek();adjUpdate();
+  $('adj').open=false;window.scrollTo(0,0);
+});
+
+function bMsg(t,bad){const e=$('bMsg');e.textContent=t;e.style.color=bad?'var(--race)':'var(--mute)'}
+function validImport(o){
+  if(!o||o.app!=='lopplan'||!o.S||typeof o.S!=='object')return 'Texten ser inte ut som en kopia från Löpplan.';
+  const s=o.S,re=/^\d{4}-\d{2}-\d{2}$/;
+  if(!DIST[s.dist])return 'Distansen i kopian är okänd.';
+  if(!(parseTime(s.time)>0))return 'Måltiden i kopian är ogiltig.';
+  if(!re.test(s.start)||!re.test(s.raceDate)||isNaN(new Date(s.start))||isNaN(new Date(s.raceDate)))return 'Datumen i kopian är ogiltiga.';
+  if(weeksBetween(s.start,s.raceDate)<4)return 'Planen i kopian är för kort.';
+  if(![3,4,5,6].includes(+s.days)||![5,6].includes(+s.longDay)||!(+s.cur>=5&&+s.cur<=120))return 'Inställningarna i kopian är ogiltiga.';
+  return '';
+}
+$('bExp').addEventListener('click',()=>{
+  $('bBox').value=JSON.stringify({app:'lopplan',v:1,S:S,DONE:DONE});
+  bMsg('Kopian är skapad. Tryck Kopiera och spara texten.');
+});
+$('bCopy').addEventListener('click',async()=>{
+  const b=$('bBox');
+  if(!b.value.trim()){bMsg('Skapa kopian först.',true);return}
+  try{await navigator.clipboard.writeText(b.value);bMsg('Kopierat.')}
+  catch(e){b.focus();b.select();bMsg('Det gick inte att kopiera automatiskt. Texten är markerad, kopiera den för hand.',true)}
+});
+$('bFile').addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{$('bBox').value=String(r.result);bMsg('Filen är inläst. Tryck Läs in kopia.')};
+  r.onerror=()=>bMsg('Filen gick inte att läsa.',true);
+  r.readAsText(f);
+});
+$('bImp').addEventListener('click',()=>{
+  let o;
+  try{o=JSON.parse($('bBox').value)}catch(e){bMsg('Texten är inte en komplett kopia. Klistra in hela texten.',true);return}
+  const err=validImport(o);
+  if(err){bMsg(err,true);return}
+  const s=o.S;
+  S={dist:s.dist,time:s.time,weeks:weeksBetween(s.start,s.raceDate),start:s.start,raceDate:s.raceDate,days:+s.days,longDay:+s.longDay,cur:+s.cur,growth:+s.growth||.1};
+  const d={};let n=0;
+  if(o.DONE&&typeof o.DONE==='object')Object.keys(o.DONE).forEach(k=>{if(/^\d+-[0-6]$/.test(k)&&o.DONE[k]){d[k]=1;n++}});
+  DONE=d;saved=true;persist();
+  PLAN=build(S);sel=findCurrentWeek();
+  fillForm();renderTop();renderWeek();adjUpdate();
+  bMsg('Kopian är inläst: '+PLAN.weeks.length+' veckor och '+n+' avbockade pass.');
+});
+
+$('chart').addEventListener('click',e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;renderWeek()}});
+$('prev').addEventListener('click',()=>{if(sel>0){sel--;renderWeek()}});
+$('next').addEventListener('click',()=>{if(sel<PLAN.weeks.length-1){sel++;renderWeek()}});
+$('sessions').addEventListener('click',e=>{
+  const b=e.target.closest('.check');if(!b)return;
+  const k=b.dataset.k;if(DONE[k])delete DONE[k];else DONE[k]=1;
+  persist();renderWeek();
+});
+function showTab(t){
+  const plan=t==='plan';
+  $('view-plan').hidden=!plan;$('view-set').hidden=plan;
+  $('tab-plan').setAttribute('aria-selected',plan);$('tab-set').setAttribute('aria-selected',!plan);
+  window.scrollTo(0,0);
+}
+$('tab-plan').addEventListener('click',()=>showTab('plan'));
+$('tab-set').addEventListener('click',()=>showTab('set'));
+
+fillForm();
+PLAN=build(S);sel=findCurrentWeek();
+renderTop();renderWeek();adjUpdate();
+</script>
+</body>
+</html>
