@@ -97,6 +97,7 @@ button,input,select{font:inherit;color:inherit}
       .sess h3{font-size:20px;line-height:1.15}
       .sess p{margin:4px 0 0;font-size:14px;color:var(--mute)}
       .sess .meta{font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums}
+      .cp{margin-top:8px;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;font-size:13px;font-weight:600;cursor:pointer}
       .sess.done h3{text-decoration:line-through;opacity:.6}
       .check{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:transparent;cursor:pointer;display:grid;place-items:center}
       .check[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -370,7 +371,7 @@ function renderWeek(){
     const km=Math.round(s.km*10)/10,mins=Math.round(s.km*s.pace/60/5)*5||5;
     html+='<div class="card sess'+(done?' done':'')+(ymd(dd)===today?' today':'')+'" data-type="'+s.type+'">'
       +'<div class="day">'+DAYS[i]+'<small>'+fmtDate(dd)+'</small></div>'
-      +'<div><h3>'+s.title+'</h3><p>'+s.desc+'</p><div class="meta">ca '+(Number.isInteger(km)?km:km.toFixed(1).replace('.',','))+' km · ca '+mins+' min</div></div>'
+      +'<div><h3>'+s.title+'</h3><p>'+s.desc+'</p><div class="meta">ca '+(Number.isInteger(km)?km:km.toFixed(1).replace('.',','))+' km · ca '+mins+' min</div><button type="button" class="cp" data-k="'+key+'">Kopiera text</button></div>'
       +'<button class="check" data-k="'+key+'" aria-pressed="'+done+'" aria-label="Markera '+s.title+' som klart">'+CHECK+'</button></div>';
   }
   $('sessions').innerHTML=html;
@@ -499,7 +500,25 @@ $('bImp').addEventListener('click',()=>{
 $('chart').addEventListener('click',e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;renderWeek()}});
 $('prev').addEventListener('click',()=>{if(sel>0){sel--;renderWeek()}});
 $('next').addEventListener('click',()=>{if(sel<PLAN.weeks.length-1){sel++;renderWeek()}});
-$('sessions').addEventListener('click',e=>{
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}catch(e){}
+  try{
+    const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');
+    a.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(a);
+    a.focus();a.select();a.setSelectionRange(0,t.length);
+    const ok=document.execCommand('copy');a.remove();return ok;
+  }catch(e){return false}
+}
+$('sessions').addEventListener('click',async e=>{
+  const c=e.target.closest('.cp');
+  if(c){
+    const kk=c.dataset.k.split('-'),s=PLAN.weeks[+kk[0]].sessions.find(x=>x.d===+kk[1]);
+    if(!s)return;
+    const ok=await copyText(s.title+'\n\n'+s.desc);
+    c.textContent=ok?'Kopierat':'Kunde inte kopiera';
+    setTimeout(()=>{c.textContent='Kopiera text'},1800);
+    return;
+  }
   const b=e.target.closest('.check');if(!b)return;
   const k=b.dataset.k;if(DONE[k])delete DONE[k];else DONE[k]=1;
   persist();renderWeek();
